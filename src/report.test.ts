@@ -28,6 +28,31 @@ describe("buildConflictReport", () => {
     expect(report.title).toBe(report.summary);
   });
 
+  it("keeps the text within the Checks API limit of 65535 characters, counted as UTF-8 bytes", () => {
+    const files = Array.from(
+      { length: 3000 },
+      (_, i) => `ディレクトリ/ファイル${i}.ts`,
+    );
+    const report = buildConflictReport(
+      [{ number: 2, headRef: "feature-a", headSha: "aaa111", files }],
+      repo,
+    );
+    const bytes = Buffer.byteLength(report.text);
+    expect(bytes).toBeLessThanOrEqual(65535);
+    expect(bytes).toBeGreaterThan(65535 - 500);
+
+    const lines = report.text.split("\n");
+    const shown = lines.filter((line) => line.startsWith("  - [")).length;
+    const note = lines
+      .at(-1)
+      ?.match(/^- \.\.\.and (\d+) more file\(s\) not shown$/);
+    expect(note).not.toBeNull();
+    expect(shown + Number(note?.[1])).toBe(3000);
+    expect(report.summary).toBe(
+      "Found 3000 potential conflict(s) in 1 other PR(s)!",
+    );
+  });
+
   it("links each PR to its branch and each file to the target's blob", () => {
     const report = buildConflictReport(
       [
@@ -86,5 +111,14 @@ describe("buildFailureText", () => {
     expect(buildFailureText("a ``` b\n````\n[x](https:/evil.example)")).toBe(
       "`````\na ``` b\n````\n[x](https:/evil.example)\n`````",
     );
+  });
+
+  it("truncates the detail to the Checks API limit, counted as UTF-8 bytes", () => {
+    const text = buildFailureText("あ".repeat(70000));
+    const bytes = Buffer.byteLength(text);
+    expect(bytes).toBeLessThanOrEqual(65535);
+    expect(bytes).toBeGreaterThan(65535 - 10);
+    expect(text.startsWith("```\nあ")).toBe(true);
+    expect(text.endsWith("あ\n... (truncated)\n```")).toBe(true);
   });
 });

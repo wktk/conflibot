@@ -39143,6 +39143,21 @@ function parseMergeTreeOutput(output, excludedPaths) {
 }
 
 ;// CONCATENATED MODULE: ./src/report.ts
+// The Checks API caps output.text at 65535 characters. Counting UTF-8
+// bytes keeps within it however the characters are counted.
+const MAX_TEXT_BYTES = 65535;
+const TRUNCATED = "\n... (truncated)";
+function truncateUtf8(text, maxBytes) {
+    let bytes = 0;
+    let end = 0;
+    for (const char of text) {
+        bytes += Buffer.byteLength(char);
+        if (bytes > maxBytes)
+            break;
+        end += char.length;
+    }
+    return text.slice(0, end);
+}
 // Branch names and file paths are chosen by PR authors, forks
 // included. File paths may contain newlines, which would otherwise
 // start a new line in the report.
@@ -39165,21 +39180,44 @@ function encodePath(path) {
 function buildFailureText(detail) {
     const longestRun = (detail.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
     const fence = "`".repeat(Math.max(3, longestRun + 1));
-    return `${fence}\n${detail}\n${fence}`;
+    const room = MAX_TEXT_BYTES - 2 * (fence.length + 1);
+    const body = Buffer.byteLength(detail) > room
+        ? truncateUtf8(detail, room - Buffer.byteLength(TRUNCATED)) + TRUNCATED
+        : detail;
+    return `${fence}\n${body}\n${fence}`;
 }
 function buildConflictReport(conflicts, repo) {
     const baseUrl = `https://github.com/${repo.owner}/${repo.repo}`;
-    const text = conflicts
-        .map((conflict) => {
-        return (`- #${conflict.number} ([${escapeMarkdown(conflict.headRef)}](${baseUrl}/tree/${encodePath(conflict.headRef)}))\n` +
-            conflict.files
-                .map((file) => `  - [${escapeMarkdown(file)}](${baseUrl}/blob/${conflict.headSha}/${encodePath(file)})`)
-                .join("\n"));
-    })
-        .join("\n");
     const sum = conflicts
         .map((c) => c.files.length)
         .reduce((previous, current) => previous + current);
+    const lines = conflicts.flatMap((conflict) => [
+        {
+            line: `- #${conflict.number} ([${escapeMarkdown(conflict.headRef)}](${baseUrl}/tree/${encodePath(conflict.headRef)}))`,
+            isFile: false,
+        },
+        ...conflict.files.map((file) => ({
+            line: `  - [${escapeMarkdown(file)}](${baseUrl}/blob/${conflict.headSha}/${encodePath(file)})`,
+            isFile: true,
+        })),
+    ]);
+    const omitted = (count) => `\n- ...and ${count} more file(s) not shown`;
+    const room = MAX_TEXT_BYTES - Buffer.byteLength(omitted(sum));
+    let text = "";
+    let bytes = 0;
+    let shown = 0;
+    for (const { line, isFile } of lines) {
+        const next = text === "" ? line : `\n${line}`;
+        const nextBytes = Buffer.byteLength(next);
+        if (bytes + nextBytes > room)
+            break;
+        text += next;
+        bytes += nextBytes;
+        if (isFile)
+            shown++;
+    }
+    if (shown < sum)
+        text += omitted(sum - shown);
     const summary = `Found ${sum} potential conflict(s) in ${conflicts.length} other PR(s)!`;
     return { title: summary, summary, text };
 }
