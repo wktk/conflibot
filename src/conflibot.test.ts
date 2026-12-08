@@ -2,7 +2,15 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { Conflibot } from "./conflibot";
 
 function git(cwd: string, ...args: string[]): string {
@@ -24,9 +32,11 @@ function lines(...overrides: [number, string][]): string {
 // commit refs/pull/1/merge that GitHub would have computed for PR #1),
 // and a "runner" clone of it.
 //
-//   PR #1 (current): changes line 2
+//   PR #1 (current): changes line 2, adds INJECTED_PATH
 //   PR #2: changes lines 2 and 12 -> conflicts with #1
 //   PR #3: changes line 4 -> merges cleanly with #1
+//   PR #4: adds INJECTED_PATH with other content -> conflicts with #1
+const INJECTED_PATH = "evil\n::error::injected";
 let dir: string;
 let runner: string;
 const sha: Record<number, string> = {};
@@ -45,17 +55,27 @@ beforeAll(() => {
   writeFileSync(file, lines());
   commitAll("base");
 
-  const pr = (number: number, ...overrides: [number, string][]): void => {
+  const pr = (
+    number: number,
+    overrides: [number, string][],
+    extraFiles: Record<string, string> = {},
+  ): void => {
     git(upstream, "checkout", "-q", "-b", `pr${number}`, "main");
     writeFileSync(file, lines(...overrides));
+    for (const [path, content] of Object.entries(extraFiles))
+      writeFileSync(join(upstream, path), content);
     commitAll(`pr${number}`);
     git(upstream, "update-ref", `refs/pull/${number}/head`, "HEAD");
     sha[number] = git(upstream, "rev-parse", "HEAD").trim();
     git(upstream, "checkout", "-q", "main");
   };
-  pr(1, [2, "PR1-CHANGE"]);
-  pr(2, [2, "PR2-CHANGE"], [12, "PR2-TAIL"]);
-  pr(3, [4, "PR3-CHANGE"]);
+  pr(1, [[2, "PR1-CHANGE"]], { [INJECTED_PATH]: "pr1\n" });
+  pr(2, [
+    [2, "PR2-CHANGE"],
+    [12, "PR2-TAIL"],
+  ]);
+  pr(3, [[4, "PR3-CHANGE"]]);
+  pr(4, [], { [INJECTED_PATH]: "pr4\n" });
 
   // The test merge commit for PR #1: main has not moved, so the merged
   // tree is PR #1's own tree
@@ -113,6 +133,23 @@ describe("detectConflicts", () => {
       targets(),
     );
     expect(conflicts).toEqual([]);
+  });
+
+  it("logs excluded paths without letting them start a workflow command", async () => {
+    process.env["INPUT_EXCLUDE"] = "evil*";
+    const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    try {
+      const conflicts = await new Conflibot(runner).detectConflicts(
+        { number: 1, headSha: sha[1] },
+        [{ number: 4, headRef: "pr4", headSha: sha[4] }],
+      );
+      expect(conflicts).toEqual([]);
+      const output = write.mock.calls.map(([chunk]) => String(chunk)).join("");
+      expect(output).toContain('Ignoring "evil\\n::error::injected"');
+      expect(output).not.toMatch(/^::/m);
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it("fails loudly when a ref cannot be fetched", async () => {

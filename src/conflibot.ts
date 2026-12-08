@@ -178,7 +178,10 @@ export class Conflibot {
       if (mergeOutput === null) continue;
 
       const conflicted = parseMergeTreeOutput(mergeOutput, this.excludedPaths);
-      conflicted.ignored.forEach((file) => core.info(`Ignoring ${file}`));
+      // A file path may contain a newline followed by a workflow command
+      conflicted.ignored.forEach((file) =>
+        core.info(`Ignoring ${JSON.stringify(file)}`),
+      );
 
       if (conflicted.files.length > 0) {
         conflicts.push({
