@@ -39159,6 +39159,14 @@ function encodePath(path) {
         .map((segment) => encodeURIComponent(segment).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`))
         .join("/");
 }
+// Error messages may include git's stderr, which can quote paths from
+// PRs. A fence longer than any backtick run inside cannot be closed
+// early, so nothing in the detail is parsed as Markdown.
+function buildFailureText(detail) {
+    const longestRun = (detail.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
+    const fence = "`".repeat(Math.max(3, longestRun + 1));
+    return `${fence}\n${detail}\n${fence}`;
+}
 function buildConflictReport(conflicts, repo) {
     const baseUrl = `https://github.com/${repo.owner}/${repo.repo}`;
     const text = conflicts
@@ -39279,7 +39287,7 @@ class Conflibot {
             await this.setStatus("failure", {
                 title: "conflibot failed unexpectedly",
                 summary: "conflibot failed unexpectedly",
-                text: detail,
+                text: buildFailureText(detail),
             }).catch((statusError) => core_error(String(statusError)));
         }
     }

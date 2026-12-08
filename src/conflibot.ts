@@ -2,7 +2,7 @@ import * as core from "@actions/core";
 import * as github from "@actions/github";
 import { execFile } from "node:child_process";
 import { parseMergeTreeOutput } from "./parse";
-import { buildConflictReport, Conflict } from "./report";
+import { buildConflictReport, buildFailureText, Conflict } from "./report";
 
 type Octokit = ReturnType<typeof github.getOctokit>;
 
@@ -130,7 +130,7 @@ export class Conflibot {
       await this.setStatus("failure", {
         title: "conflibot failed unexpectedly",
         summary: "conflibot failed unexpectedly",
-        text: detail,
+        text: buildFailureText(detail),
       }).catch((statusError) => core.error(String(statusError)));
     }
   }

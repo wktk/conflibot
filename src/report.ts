@@ -37,6 +37,18 @@ function encodePath(path: string): string {
     .join("/");
 }
 
+// Error messages may include git's stderr, which can quote paths from
+// PRs. A fence longer than any backtick run inside cannot be closed
+// early, so nothing in the detail is parsed as Markdown.
+export function buildFailureText(detail: string): string {
+  const longestRun = (detail.match(/`+/g) ?? []).reduce(
+    (max, run) => Math.max(max, run.length),
+    0,
+  );
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  return `${fence}\n${detail}\n${fence}`;
+}
+
 export function buildConflictReport(
   conflicts: Conflict[],
   repo: { owner: string; repo: string },

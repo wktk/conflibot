@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildConflictReport } from "./report";
+import { buildConflictReport, buildFailureText } from "./report";
 
 const repo = { owner: "wktk", repo: "conflibot" };
 
@@ -71,6 +71,20 @@ describe("buildConflictReport", () => {
         "  - [y\\\\u000a\\- \\[Click\\]\\(https\\:\\/evil\\.example\\)](https://github.com/wktk/conflibot/blob/aaa111/y%0A-%20%5BClick%5D%28https%3A/evil.example%29)",
         "  - [\\`code\\` \\<b\\>\\@user\\<\\/b\\> \\&amp\\;](https://github.com/wktk/conflibot/blob/aaa111/%60code%60%20%3Cb%3E%40user%3C/b%3E%20%26amp%3B)",
       ].join("\n"),
+    );
+  });
+});
+
+describe("buildFailureText", () => {
+  it("wraps the detail in a code block", () => {
+    expect(buildFailureText("Error: git fetch failed\n    at x")).toBe(
+      "```\nError: git fetch failed\n    at x\n```",
+    );
+  });
+
+  it("uses a fence longer than any backtick run in the detail", () => {
+    expect(buildFailureText("a ``` b\n````\n[x](https:/evil.example)")).toBe(
+      "`````\na ``` b\n````\n[x](https:/evil.example)\n`````",
     );
   });
 });
