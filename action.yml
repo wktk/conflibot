@@ -23,7 +23,9 @@ outputs:
   conflicts:
     description: >-
       Potential conflicts as a JSON array of
-      {number, headRef, headSha, files} objects; empty array when none
+      {number, headRef, headSha, files} objects; empty array when none.
+      Branch names and file paths are chosen by PR authors: pass this
+      to run steps through env, not as an expression in the script
 runs:
   using: 'node24'
   main: 'dist/index.js'

@@ -49,7 +49,8 @@ Conflict detection uses `git merge-tree`, so the runner needs git 2.38 or later 
 | ---- | ----------- |
 | `conflicts` | Potential conflicts as a JSON array of `{number, headRef, headSha, files}` objects, where `files` lists the conflicting file paths; `[]` when none are found |
 
-Follow-up steps can read the output, for example to post a comment or notify a chat tool:
+Follow-up steps can read the output, for example to post a comment or notify a chat tool.
+The output contains branch names and file paths chosen by PR authors, forks included, so treat it as untrusted input: pass it to `run:` through an environment variable as below, never as `${{ steps.conflibot.outputs.conflicts }}` inside the script, where it would be run as shell code.
 
 ```yaml
       - name: Warn about potential conflicts
@@ -59,7 +60,9 @@ Follow-up steps can read the output, for example to post a comment or notify a c
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Show conflicts
         if: ${{ steps.conflibot.outputs.conflicts != '[]' }}
-        run: echo '${{ steps.conflibot.outputs.conflicts }}'
+        env:
+          CONFLICTS: ${{ steps.conflibot.outputs.conflicts }}
+        run: echo "$CONFLICTS"
 ```
 
 ## How it works
