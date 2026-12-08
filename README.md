@@ -31,6 +31,19 @@ jobs:
 
 The `pull_request_target` event is used so the check can be reported with write permissions even for PRs from forks. conflibot only reads PR contents through `refs/pull/*/head` and `refs/pull/*/merge`; it never executes code from the PR, and it never modifies the checked-out working tree.
 
+In public repositories, GitHub blocks workflows triggered by `pull_request_target` by default (since December 2, 2026), and a blocked run fails at startup. Allow the event for the conflibot workflow only, with an [Actions policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution) that targets its workflow file, for example:
+
+```sh
+gh api -X POST repos/OWNER/REPO/actions/policies --input - <<'EOF'
+{
+  "name": "Allow conflibot on pull_request_target",
+  "enforcement": "active",
+  "conditions": {"workflow_path": {"include": [".github/workflows/conflibot.yml"], "exclude": []}},
+  "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request_target"]}}]
+}
+EOF
+```
+
 Conflict detection uses `git merge-tree`, so the runner needs git 2.38 or later (GitHub-hosted runners all qualify; only older self-hosted runners may need a git upgrade).
 
 ### Inputs
